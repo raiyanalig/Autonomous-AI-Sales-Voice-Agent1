@@ -2,7 +2,7 @@
 
 > **Autonomous AI Sales Voice Agent & CRM Intelligence Platform**
 >
-> A multi-tenant SaaS platform that helps businesses engage leads through real-time voice conversations, qualify prospects, answer questions from approved company knowledge, book appointments, and turn conversations into actionable sales intelligence.
+> A multi tenant SaaS platform that helps businesses engage leads through real time voice conversations qualify prospects answer questions from approved company knowledge book appointments and turn conversations into actionable sales intelligence
 
 <p align="left">
   <img alt="Status" src="https://img.shields.io/badge/status-in%20development-orange" />
