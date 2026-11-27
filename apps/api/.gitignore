@@ -1,0 +1,18 @@
+# Service-local ignores. The repository root .gitignore also applies.
+# Kept here so the API service remains safe if extracted or vendored.
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/

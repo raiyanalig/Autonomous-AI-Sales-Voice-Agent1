@@ -1,0 +1,152 @@
+﻿# ============================================================================
+# SalesPilot AI — repository ignore rules
+# Keep this file at the repository root. Never commit secrets or build output.
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# Tooling metadata (kept out of version control by project decision)
+# ---------------------------------------------------------------------------
+.commandcode/taste/
+
+# ---------------------------------------------------------------------------
+# Environment files and secrets
+# .env.example is the only environment file committed to the repository.
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+*.secret
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.eggs/
+*.egg
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.cover
+*.prof
+profile.out
+
+# ---------------------------------------------------------------------------
+# Node.js / Next.js
+# ---------------------------------------------------------------------------
+node_modules/
+.pnpm-store/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/install-state.gz
+.pnp.*
+.next/
+out/
+.turbo/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+
+# ---------------------------------------------------------------------------
+# Build artifacts and caches (language-agnostic)
+# ---------------------------------------------------------------------------
+dist/
+build/
+.cache/
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+
+# ---------------------------------------------------------------------------
+# Logs
+# ---------------------------------------------------------------------------
+logs/
+*.log
+
+# ---------------------------------------------------------------------------
+# Test output and coverage
+# ---------------------------------------------------------------------------
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+cypress/screenshots/
+cypress/videos/
+
+# ---------------------------------------------------------------------------
+# Local infrastructure state (Docker volumes, MinIO, Postgres data)
+# ---------------------------------------------------------------------------
+infra/docker/data/
+infra/docker/volumes/
+.minio/
+postgres-data/
+redis-data/
+*.pid
+
+# ---------------------------------------------------------------------------
+# Terraform / AWS state and local credentials
+# ---------------------------------------------------------------------------
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+.aws/
+crash.log
+
+# ---------------------------------------------------------------------------
+# IDE and editor files
+# ---------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.classpath
+.project
+.settings/
+
+# ---------------------------------------------------------------------------
+# Operating system files
+# ---------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# Temporary files and local scratch space
+# ---------------------------------------------------------------------------
+tmp/
+temp/
+scratch/
