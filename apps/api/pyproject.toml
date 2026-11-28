@@ -4,8 +4,17 @@ version = "0.1.0"
 description = "Backend API for SalesPilot AI, an autonomous AI sales voice agent and CRM platform."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "aiohttp>=3.14.5",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "email-validator>=2.4.0",
     "fastapi[standard]>=0.165.0",
+    "livekit-api==2.0.1",
+    "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
+    "redis>=8.2.0",
+    "sqlalchemy[asyncio]>=2.1.9",
 ]
 
 [tool.uv]
@@ -13,10 +22,55 @@ package = false
 
 [dependency-groups]
 dev = [
+    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra"
+addopts = "-ra -v --strict-markers --strict-config"
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+markers = [
+    "integration: requires a running PostgreSQL and Redis (see docs/development/database-and-migrations.md)",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 95
+
+[tool.coverage.html]
+directory = "htmlcov"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+# E4/E7/E9 cover imports and statement-level errors without E501 noise,
+# which is better handled by the formatter.
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "SIM", "C4"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI dependency injection uses function calls in argument defaults by
+# design; B008 is a known false positive for Depends()/Security().
+"app/api/**/*.py" = ["B008"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

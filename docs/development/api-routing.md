@@ -110,7 +110,8 @@ GET /api/v1/health/ready
   "status": "ready",
   "service": "salespilot-api",
   "checks": {
-    "application": "ready"
+    "database": "ok",
+    "redis": "ok"
   }
 }
 ```
@@ -121,27 +122,27 @@ GET /api/v1/health/ready
 | --- | --- | --- |
 | Question | Is the process alive? | Can it serve normal traffic? |
 | Failure meaning | Restart the process | Remove it from rotation, do not restart |
-| Depends on external services | No | Not yet — by design |
-| Current scope | Process responds | Application loaded, configuration available |
+| Depends on external services | No | Yes — PostgreSQL (`SELECT 1`) and Redis (`PING`) |
+| Current scope | Process responds | Dependencies reachable; returns 503 when either is unavailable |
 
-### 4.4 Readiness scope in this stage
+### 4.4 Readiness scope
 
-Readiness checks **application-level readiness and configuration availability only**. PostgreSQL, Redis, Celery and other external services are not integrated yet, so they are deliberately absent from the response. This is intentional: reporting a dependency as healthy without checking it would make the endpoint misleading.
-
-When those services are implemented, each check is added to `checks` and the endpoint returns **503 Service Unavailable** when any required dependency is not ready. Example of the intended future shape (not implemented):
+Readiness checks PostgreSQL with a lightweight `SELECT 1` and Redis with `PING`. The endpoint returns **200** only when both are reachable and **503 Service Unavailable** otherwise:
 
 ```json
 {
   "status": "not_ready",
   "service": "salespilot-api",
   "checks": {
-    "application": "ready",
-    "database": "unavailable"
+    "database": "ok",
+    "redis": "unavailable"
   }
 }
 ```
 
-Readiness must never return secret values, credentials, connection strings, or internal hostnames. Report a status per dependency, not its configuration.
+Failure details are logged as structured events and never returned. Readiness must never return secret values, credentials, connection strings, or internal hostnames. Report a status per dependency, not its configuration.
+
+Liveness remains dependency-free: a database outage must not cause an orchestrator to restart a healthy process.
 
 ---
 
@@ -185,10 +186,11 @@ Route tags are assigned centrally in `router.py`, so the Swagger UI groups endpo
 
 ## 7. Testing
 
-`tests/test_health.py` verifies, using FastAPI's `TestClient`:
+`tests/integration/test_health.py` verifies, using FastAPI's `TestClient`:
 
 - the root endpoint still behaves as before
 - both health endpoints return 200 with the expected payloads
+- readiness returns 503 when a dependency check fails (checks are monkeypatched; real connectivity is covered by the integration suite)
 - the versioned prefix is applied from configuration
 - OpenAPI includes the expected paths and tags
 - unregistered paths — including unversioned health paths and `/api/v2/...` — return 404
@@ -196,8 +198,11 @@ Route tags are assigned centrally in `router.py`, so the Swagger UI groups endpo
 Run:
 
 ```bash
-uv run pytest -v
+uv run pytest -m "not integration" -v   # no external services
+uv run pytest -m integration -v         # real PostgreSQL and Redis
 ```
+
+See `docs/development/database-and-migrations.md` for the integration-test environment variables.
 
 Note for this FastAPI version: included routers appear in `app.routes` as a single wrapper object, so tests assert observable behaviour (HTTP responses and `openapi.json`) rather than internal route objects.
 

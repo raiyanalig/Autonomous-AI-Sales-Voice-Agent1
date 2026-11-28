@@ -1,0 +1,204 @@
+---
+# Local development stack for SalesPilot AI.
+#
+# Prerequisites:
+#   cp infra/docker/.env.example infra/docker/.env   (then adjust local values)
+#
+#   docker compose -f infra/docker/docker-compose.yml up --build
+#
+# Host-mapped ports:
+#   web  -> http://127.0.0.1:3000
+#   api  -> http://127.0.0.1:8000
+#   db   -> 127.0.0.1:5432   (localhost only)
+#   redis-> 127.0.0.1:6379   (localhost only)
+#
+# Inside the network, services use the DNS names `db` and `redis`; never
+# `localhost`, which would point at the container itself.
+
+name: salespilot
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-salespilot}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?POSTGRES_ADMIN_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD is required}
+      # Consumed by the init script to create the restricted runtime role.
+      APP_DB_USER: ${APP_DB_USER:?APP_DB_USER is required}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Runs only when the data directory is empty (first initialization).
+      - ./postgres/init/01-runtime-role.sh:/docker-entrypoint-initdb.d/01-runtime-role.sh:ro
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    # Official pinned image. `REDIS_IMAGE` can point at a local fallback build
+    # when a network cannot reach Docker Hub's CDN (see infra/docker/redis).
+    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--save",
+        "60",
+        "1",
+        "--protected-mode",
+        "no",
+      ]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  livekit:
+    # Self-hosted open-source LiveKit server. It runs in dev mode with the
+    # well-known local development key pair (devkey / secret) and no cloud
+    # dependency. Never expose these ports outside localhost.
+    #
+    # LIVEKIT_IMAGE can point at the local fallback build when Docker Hub's CDN
+    # is unreachable (see infra/docker/livekit/Dockerfile.dev).
+    image: ${LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    command:
+      [
+        "--dev",
+        "--bind",
+        "0.0.0.0",
+        "--node-ip",
+        "${LIVEKIT_NODE_IP:-127.0.0.1}",
+      ]
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ../../apps/api
+      dockerfile: Dockerfile.dev
+    environment:
+      APP_ENV: local
+      DEBUG: "true"
+      LOG_LEVEL: INFO
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      # Runtime role: restricted, no BYPASSRLS, does not own tables.
+      DATABASE_URL: postgresql+asyncpg://${APP_DB_USER}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-salespilot}
+      # Migration role: owns the schema; used by Alembic only.
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_ADMIN_USER}:${POSTGRES_ADMIN_PASSWORD}@db:5432/${POSTGRES_DB:-salespilot}
+      DATABASE_RUNTIME_ROLE: ${APP_DB_USER}
+      REDIS_URL: redis://redis:6379/0
+      # Voice: the browser receives LIVEKIT_URL; the API uses the internal
+      # Docker DNS name for status checks. API keys are only known to the API
+      # and agent processes, never to Next.js.
+      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      LIVEKIT_INTERNAL_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-salespilot-voice-agent}
+      LIVEKIT_TOKEN_TTL_SECONDS: ${LIVEKIT_TOKEN_TTL_SECONDS:-600}
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    volumes:
+      # Application code only: the virtualenv stays inside the image.
+      - ../../apps/api/app:/app/app:ro
+      - ../../apps/api/alembic.ini:/app/alembic.ini:ro
+      - ../../apps/api/migrations:/app/migrations:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  voice-agent:
+    build:
+      context: ../../apps/voice-agent
+      dockerfile: Dockerfile.dev
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LIVEKIT_AGENT_NAME: ${LIVEKIT_AGENT_NAME:-salespilot-voice-agent}
+      LIVEKIT_LOG_LEVEL: INFO
+      LOG_LEVEL: INFO
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      PIPER_EN_MODEL: /models/en_US-lessac-medium.onnx
+      PIPER_HI_MODEL: /models/hi_IN-priyanka-medium.onnx
+      PIPER_SPEED: ${PIPER_SPEED:-1.0}
+      WHISPER_CACHE_DIR: /models/whisper
+    volumes:
+      - ../../apps/voice-agent/app:/app/app:ro
+      - voice_models:/models
+    depends_on:
+      livekit:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile.dev
+    environment:
+      # Reached from the browser on the host, not from inside the container.
+      # localhost (not 127.0.0.1) keeps the refresh cookie same-site.
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+    volumes:
+      - ../../apps/web/src:/app/src
+      # Preserve container-installed dependencies across restarts.
+      - web_node_modules:/app/node_modules
+      - web_next:/app/.next
+    depends_on:
+      api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  voice_models:
+  web_node_modules:
+  web_next:

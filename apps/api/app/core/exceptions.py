@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.errors import ServiceError
 from app.core.logging import API_LOGGER_NAME
 from app.core.request_context import (
     REQUEST_ID_HEADER,
@@ -126,9 +127,7 @@ async def http_exception_handler(
     if detail and detail != "Not Found":
         message = detail
     else:
-        message = _DEFAULT_MESSAGES.get(
-            exc.status_code, "The request could not be completed."
-        )
+        message = _DEFAULT_MESSAGES.get(exc.status_code, "The request could not be completed.")
 
     if exc.status_code >= 500:
         logger.error(
@@ -148,6 +147,50 @@ async def http_exception_handler(
         request_id=request_id,
         headers=exc.headers,
     )
+
+
+async def service_exception_handler(
+    request: Request,
+    exc: ServiceError,
+) -> JSONResponse:
+    """Convert a domain error into the standard error envelope."""
+    if exc.status_code >= 500:
+        logger.error(
+            "Service error response",
+            extra={
+                "event": "request.error",
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": exc.status_code,
+            },
+        )
+
+    headers = dict(exc.headers)
+    if exc.status_code == 401 and "WWW-Authenticate" not in headers:
+        headers["WWW-Authenticate"] = "Bearer"
+
+    details = [
+        ErrorDetail(
+            field=item.get("field"),
+            message=str(item.get("message", "Invalid value")),
+            type=item.get("type"),
+        )
+        for item in exc.details
+    ]
+
+    response = _error_response(
+        status_code=exc.status_code,
+        code=_STATUS_CODES.get(exc.status_code, "HTTP_ERROR"),
+        message=exc.message,
+        request_id=_request_id_for(request),
+        details=details,
+        headers=headers,
+    )
+    if getattr(exc, "clear_cookies", False):
+        from app.core.security.cookies import clear_auth_cookies
+
+        clear_auth_cookies(response)
+    return response
 
 
 async def validation_exception_handler(
@@ -210,5 +253,6 @@ async def unhandled_exception_handler(
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach the centralized handlers to an application instance."""
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(ServiceError, service_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

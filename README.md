@@ -1262,35 +1262,89 @@ An ADR should describe context, options considered, decision, trade-offs and con
 
 ## 22. Local development
 
-The exact commands will be finalized when the initial repository and Docker Compose files are committed. The intended local workflow is:
+The local stack runs the FastAPI API (`apps/api`), the Next.js dashboard (`apps/web`), PostgreSQL 16 with pgvector, and Redis. MinIO, LiveKit and the voice worker arrive in later phases.
 
-1. Install Git, Docker Desktop or Docker Engine with Compose, Python and Node.js.
-2. Clone the repository.
-3. Copy `.env.example` to `.env` and fill only local development values.
-4. Start PostgreSQL with pgvector, Redis and MinIO using Docker Compose.
-5. Apply database migrations.
-6. Start the FastAPI API, Next.js app, voice-agent worker and background worker.
-7. Use mock or local STT/LLM/TTS providers until a provider is deliberately configured.
-8. Run tests and verify the end-to-end browser call.
+Prerequisites: Git, Python 3.12 managed by `uv`, Node.js 24 with npm, and Docker with Compose (optional but recommended).
 
-Example commands once the Compose configuration exists:
+### 22.1 Docker Compose (API, web, PostgreSQL, Redis)
+
+Copy the Compose environment template once, then start the stack:
 
 ```bash
-# Clone the repository
-git clone <YOUR_REPOSITORY_URL>
-cd salespilot-ai
-
-# Create local configuration
-cp .env.example .env
-
-# Start infrastructure and application services
-docker compose up --build
-
-# Run backend tests (from the API service environment)
-pytest
+cp infra/docker/.env.example infra/docker/.env
+docker compose -f infra/docker/docker-compose.yml up --build
 ```
 
-`<YOUR_REPOSITORY_URL>` is a placeholder. Do not commit `.env`, API keys, database passwords, certificates or customer data.
+| Service | Address |
+|---|---|
+| Dashboard | http://localhost:3000 |
+| API | http://localhost:8000 |
+| API docs | http://localhost:8000/docs |
+| PostgreSQL (pgvector) | `127.0.0.1:5432` |
+| Redis | `127.0.0.1:6379` |
+
+Use `localhost` for both the dashboard and API. Browsers treat `localhost` and
+`127.0.0.1` as different sites, so the `SameSite=Lax` refresh cookie will not be
+sent if you mix them.
+
+Apply migrations once the database is healthy:
+
+```bash
+docker compose -f infra/docker/docker-compose.yml exec api uv run alembic upgrade head
+```
+
+See `docs/development/database-and-migrations.md` for roles, RLS and migration details.
+
+Stop with `docker compose -f infra/docker/docker-compose.yml down`. If the default host ports are already in use, override them without editing the file:
+
+```bash
+API_HOST_PORT=8100 WEB_HOST_PORT=3100 \
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8100 \
+CORS_ALLOWED_ORIGINS=http://localhost:3100,http://127.0.0.1:3100 \
+docker compose -f infra/docker/docker-compose.yml up -d
+```
+
+### 22.2 Running the services directly
+
+Start PostgreSQL and Redis first (`docker compose -f infra/docker/docker-compose.yml up -d db redis`), copy `apps/api/.env.example` to `apps/api/.env`, and apply migrations.
+
+```bash
+# API
+cd apps/api
+uv sync
+uv run alembic upgrade head
+uv run fastapi dev app/main.py --host 127.0.0.1 --port 8000
+
+# Web (second terminal)
+cd apps/web
+npm ci
+cp .env.example .env.local   # optional; defaults to http://localhost:8000
+npm run dev
+```
+
+Open <http://localhost:3000> and register a workspace. The dashboard is protected:
+unauthenticated visitors are redirected to `/login`, and users with several
+memberships must choose an organization at `/select-organization`.
+
+### 22.3 Tests and quality checks
+
+```bash
+# Unit and HTTP tests (no external services)
+uv run --project apps/api pytest -m "not integration"
+
+# Full suite: export DATABASE_URL, MIGRATION_DATABASE_URL and REDIS_URL first
+uv run --project apps/api pytest -m integration
+
+uv run --project apps/api ruff check .
+npm --prefix apps/web run typecheck
+npm --prefix apps/web run lint
+npm --prefix apps/web test
+npm --prefix apps/web run build
+```
+
+Integration tests require the running PostgreSQL and Redis instances; they fail rather than skip when configuration is missing. See `docs/development/database-and-migrations.md` for the three URLs, `docs/development/frontend-and-local-development.md` for the frontend architecture, and `docs/development/testing-and-code-quality.md` for the test and hook workflow.
+
+Do not commit `.env`, `.env.local`, API keys, database passwords, certificates or customer data.
 
 ---
 
@@ -1304,8 +1358,25 @@ APP_ENV=local
 API_V1_PREFIX=/api/v1
 LOG_LEVEL=INFO
 
-# Database
-DATABASE_URL=postgresql+asyncpg://salespilot:local_password@localhost:5432/salespilot
+# Browser origins allowed to call the API (comma-separated)
+CORS_ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+
+# Frontend (apps/web) — NEXT_PUBLIC values are visible in the browser
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+
+# Authentication (see docs/development/authentication-setup.md)
+JWT_SECRET_KEY=replace-with-at-least-32-random-characters
+ACCESS_TOKEN_EXPIRE_MINUTES=15
+REFRESH_TOKEN_EXPIRE_DAYS=30
+REFRESH_TOKEN_FAMILY_DAYS=30
+REFRESH_COOKIE_SECURE=false
+REFRESH_COOKIE_SAMESITE=lax
+
+# Database: two roles by design. The runtime role is restricted and does not
+# own the schema; the migration role is used by Alembic only.
+DATABASE_URL=postgresql+asyncpg://salespilot_app:local_app_change_me@localhost:5432/salespilot
+MIGRATION_DATABASE_URL=postgresql+asyncpg://salespilot_admin:local_admin_change_me@localhost:5432/salespilot
+DATABASE_RUNTIME_ROLE=salespilot_app
 
 # Redis / jobs
 REDIS_URL=redis://localhost:6379/0

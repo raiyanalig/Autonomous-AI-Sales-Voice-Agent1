@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+/*
+ * SalesPilot AI design tokens.
+ *
+ * Raw values live as CSS custom properties so they can be reused outside
+ * Tailwind; `@theme inline` maps them into Tailwind's token namespaces so
+ * components use `bg-surface`, `text-ink-muted`, `rounded-card`, etc.
+ */
+:root {
+  /* Canvas and surfaces */
+  --sp-canvas: #f6f7f9;
+  --sp-surface: #ffffff;
+  --sp-surface-muted: #f1f3f7;
+
+  /* Text */
+  --sp-ink: #0f172a;
+  --sp-ink-muted: #475569;
+  --sp-ink-subtle: #64748b;
+
+  /* Lines */
+  --sp-line: #e2e8f0;
+  --sp-line-strong: #cbd5e1;
+
+  /* Brand */
+  --sp-brand: #4f46e5;
+  --sp-brand-strong: #4338ca;
+  --sp-brand-soft: #eef2ff;
+  --sp-brand-ink: #312e81;
+
+  /* Status */
+  --sp-success: #166534;
+  --sp-success-soft: #f0fdf4;
+  --sp-warning: #92400e;
+  --sp-warning-soft: #fffbeb;
+  --sp-danger: #991b1b;
+  --sp-danger-soft: #fef2f2;
+  --sp-info: #075985;
+  --sp-info-soft: #f0f9ff;
+
+  /* Shape and type */
+  --sp-radius-card: 14px;
+  --sp-radius-control: 10px;
+  --sp-font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --sp-shadow-card:
+    0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.06);
+}
+
+@theme inline {
+  --color-canvas: var(--sp-canvas);
+  --color-surface: var(--sp-surface);
+  --color-surface-muted: var(--sp-surface-muted);
+
+  --color-ink: var(--sp-ink);
+  --color-ink-muted: var(--sp-ink-muted);
+  --color-ink-subtle: var(--sp-ink-subtle);
+
+  --color-line: var(--sp-line);
+  --color-line-strong: var(--sp-line-strong);
+
+  --color-brand: var(--sp-brand);
+  --color-brand-strong: var(--sp-brand-strong);
+  --color-brand-soft: var(--sp-brand-soft);
+  --color-brand-ink: var(--sp-brand-ink);
+
+  --color-success: var(--sp-success);
+  --color-success-soft: var(--sp-success-soft);
+  --color-warning: var(--sp-warning);
+  --color-warning-soft: var(--sp-warning-soft);
+  --color-danger: var(--sp-danger);
+  --color-danger-soft: var(--sp-danger-soft);
+  --color-info: var(--sp-info);
+  --color-info-soft: var(--sp-info-soft);
+
+  --radius-card: var(--sp-radius-card);
+  --radius-control: var(--sp-radius-control);
+  --font-sans: var(--sp-font-sans);
+  --shadow-card: var(--sp-shadow-card);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--sp-canvas);
+    color: var(--sp-ink);
+    font-family: var(--sp-font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--sp-brand-soft);
+    color: var(--sp-brand-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sp-brand);
+    outline-offset: 2px;
+  }
+}

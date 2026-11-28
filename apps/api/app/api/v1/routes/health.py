@@ -1,20 +1,18 @@
 """Health check endpoints.
 
-Liveness reports that the process is running. Readiness reports that the
-application is able to serve normal requests.
-
-Only application-level readiness is checked at this stage. PostgreSQL, Redis,
-Celery and other external dependencies are not integrated yet, so they are
-deliberately not reported as healthy. Their checks are added to this module
-when those services are implemented.
+Liveness reports that the process is running and never touches external
+services. Readiness checks PostgreSQL and Redis with lightweight probes and
+returns 503 when either dependency is unavailable.
 """
 
+import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 from pydantic import BaseModel
 
-from app.core.config import get_settings
+from app.core.redis import check_redis_connection
+from app.db.session import check_database_connection
 
 SERVICE_NAME = "salespilot-api"
 
@@ -29,15 +27,16 @@ class LivenessResponse(BaseModel):
 
 
 class ReadinessChecks(BaseModel):
-    """Checks performed by the readiness probe."""
+    """Dependency checks performed by the readiness probe."""
 
-    application: Literal["ready"]
+    database: Literal["ok", "unavailable"]
+    redis: Literal["ok", "unavailable"]
 
 
 class ReadinessResponse(BaseModel):
     """Response contract for the readiness probe."""
 
-    status: Literal["ready"]
+    status: Literal["ready", "not_ready"]
     service: str
     checks: ReadinessChecks
 
@@ -48,8 +47,8 @@ class ReadinessResponse(BaseModel):
     summary="Liveness probe",
     description=(
         "Reports whether the API process is running and able to respond. "
-        "No dependency checks are performed, so this must not be used to "
-        "decide whether external services are available."
+        "No database or cache checks are performed; a dependency outage must "
+        "not cause an orchestrator to restart a healthy process."
     ),
     response_description="The API process is alive.",
 )
@@ -63,19 +62,35 @@ async def liveness() -> LivenessResponse:
     status_code=status.HTTP_200_OK,
     summary="Readiness probe",
     description=(
-        "Reports whether the application is ready to accept normal requests. "
-        "At present this checks application readiness and configuration "
-        "availability only. External dependencies (PostgreSQL, Redis, Celery) "
-        "are not integrated yet and are intentionally not reported as healthy; "
-        "their checks will be added as those services are implemented."
+        "Reports whether the application can serve normal requests by checking "
+        "PostgreSQL (SELECT 1) and Redis (PING). Returns 503 when a dependency "
+        "is unavailable. Failure details stay in server logs; the response "
+        "contains only safe status values."
     ),
+    responses={
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": ReadinessResponse,
+            "description": "One or more dependencies are unavailable.",
+        }
+    },
     response_description="The application is ready to serve requests.",
 )
-async def readiness() -> ReadinessResponse:
+async def readiness(response: Response) -> ReadinessResponse:
     """Return readiness information for the application."""
-    get_settings()
+    database_ok, redis_ok = await asyncio.gather(
+        check_database_connection(),
+        check_redis_connection(),
+    )
+
+    ready = database_ok and redis_ok
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
     return ReadinessResponse(
-        status="ready",
+        status="ready" if ready else "not_ready",
         service=SERVICE_NAME,
-        checks=ReadinessChecks(application="ready"),
+        checks=ReadinessChecks(
+            database="ok" if database_ok else "unavailable",
+            redis="ok" if redis_ok else "unavailable",
+        ),
     )

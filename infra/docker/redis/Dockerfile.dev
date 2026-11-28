@@ -1,0 +1,17 @@
+# Fallback development image for environments that cannot reach Docker Hub's
+# CDN (the official `redis:7.4-alpine` image fails to download with EOF).
+#
+# This is real Redis, built from the locally available Ubuntu base. It is NOT
+# the production image: deployments must use the pinned official image defined
+# by `REDIS_IMAGE` in docker-compose.yml.
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
+EXPOSE 6379
+
+CMD ["redis-server", "--appendonly", "yes", "--save", "60", "1", "--protected-mode", "no"]

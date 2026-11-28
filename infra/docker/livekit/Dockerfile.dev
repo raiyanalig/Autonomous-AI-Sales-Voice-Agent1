@@ -1,0 +1,31 @@
+# Fallback development image for environments that cannot reach Docker Hub's
+# CDN (the official `livekit/livekit-server` image fails with an EOF).
+#
+# This runs the official LiveKit server binary from the pinned GitHub release.
+# It is NOT the production image: deployments should use the official image via
+# LIVEKIT_IMAGE or a proper deployment guide.
+#
+# Build:
+#   docker build -f infra/docker/livekit/Dockerfile.dev \
+#     -t salespilot-livekit:1.13.11-dev infra/docker/livekit
+FROM ubuntu:latest
+
+ARG LIVEKIT_VERSION=1.13.11
+ARG TARGETARCH=amd64
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && curl -fsSL \
+       "https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION}_linux_${TARGETARCH}.tar.gz" \
+       -o /tmp/livekit.tar.gz \
+    && tar -xzf /tmp/livekit.tar.gz -C /usr/local/bin livekit-server \
+    && chmod +x /usr/local/bin/livekit-server \
+    && rm /tmp/livekit.tar.gz \
+    && apt-get purge -y --auto-remove curl \
+    && rm -rf /var/lib/apt/lists/*
+
+EXPOSE 7880 7881 7882/tcp 7882/udp
+
+ENTRYPOINT ["livekit-server"]
