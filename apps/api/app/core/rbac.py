@@ -32,6 +32,8 @@ ROLE_PERMISSIONS: dict[OrganizationRole, frozenset[Permission]] = {
             Permission.SALES_DELETE,
             Permission.CALLS_READ,
             Permission.CALLS_TAKEOVER,
+            Permission.KNOWLEDGE_READ,
+            Permission.KNOWLEDGE_MANAGE,
             Permission.ANALYTICS_READ,
         }
     ),
@@ -42,6 +44,7 @@ ROLE_PERMISSIONS: dict[OrganizationRole, frozenset[Permission]] = {
             Permission.SALES_UPDATE,
             Permission.CALLS_READ,
             Permission.CALLS_TAKEOVER,
+            Permission.KNOWLEDGE_READ,
         }
     ),
 }

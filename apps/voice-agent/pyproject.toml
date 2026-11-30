@@ -1,10 +1,13 @@
 [project]
 name = "salespilot-voice-agent"
 version = "0.1.0"
-description = "LiveKit voice agent worker for SalesPilot AI (Phase 6: audio foundation only)."
+description = "LiveKit voice agent worker for SalesPilot AI (Phase 8: audio + local LLM)."
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "faster-whisper==1.2.1",
+    "httpx>=0.27.0",
+    "langchain-ollama>=0.2",
+    "langgraph>=0.2",
     "livekit-agents==1.9.0",
     "numpy==2.4.2",
     "piper-tts==1.3.0",
@@ -17,3 +20,9 @@ package = false
 dev = [
     "pytest==9.2.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]

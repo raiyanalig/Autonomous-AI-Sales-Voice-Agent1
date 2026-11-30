@@ -46,7 +46,7 @@ const ROLE_LABELS = {
 
 const REQUIRED_PERMISSION: Partial<Record<NavigationItem["label"], Permission>> = {
   "Voice test": "calls:takeover",
-  "Knowledge Base": "members:read",
+  "Knowledge Base": "knowledge:read",
   Analytics: "analytics:read",
   Settings: "settings:manage",
 };

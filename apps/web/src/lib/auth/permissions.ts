@@ -22,6 +22,8 @@ export type Permission =
   | "sales:delete"
   | "calls:read"
   | "calls:takeover"
+  | "knowledge:read"
+  | "knowledge:manage"
   | "analytics:read"
   | "settings:manage"
   | "ownership:transfer";
@@ -40,6 +42,8 @@ const OWNER: readonly Permission[] = [
   "sales:delete",
   "calls:read",
   "calls:takeover",
+  "knowledge:read",
+  "knowledge:manage",
   "analytics:read",
   "settings:manage",
   "ownership:transfer",
@@ -58,6 +62,8 @@ const MANAGER: readonly Permission[] = [
   "sales:delete",
   "calls:read",
   "calls:takeover",
+  "knowledge:read",
+  "knowledge:manage",
   "analytics:read",
 ];
 
@@ -67,6 +73,7 @@ const REPRESENTATIVE: readonly Permission[] = [
   "sales:update",
   "calls:read",
   "calls:takeover",
+  "knowledge:read",
 ];
 
 export const ROLE_PERMISSIONS: Record<OrganizationRole, ReadonlySet<Permission>> = {

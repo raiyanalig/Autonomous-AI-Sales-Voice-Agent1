@@ -38,6 +38,9 @@ class Permission(StrEnum):
     CALLS_READ = "calls:read"
     CALLS_TAKEOVER = "calls:takeover"
 
+    KNOWLEDGE_READ = "knowledge:read"
+    KNOWLEDGE_MANAGE = "knowledge:manage"
+
     ANALYTICS_READ = "analytics:read"
     SETTINGS_MANAGE = "settings:manage"
 

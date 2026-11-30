@@ -188,3 +188,66 @@ the Next.js browser.
    `voice.tts.*` events.
 
 No transcript, audio or sample recording is written to disk by the application.
+
+## Phase 8: local LLM conversation (LangGraph + Ollama)
+
+Phase 8 keeps all speech processing local and adds a stateful conversation over
+a locally-run LLM. No paid API, no RAG (that is Phase 9), and no persistent
+memory.
+
+The pipeline is now:
+
+```
+Customer audio -> LiveKit -> VAD/STT (Faster-Whisper)
+   -> LangGraph state -- Ollama -> validated reply
+   -> TTS (Piper) -> LiveKit audio -> Customer
+```
+
+### Provider modes
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `OLLAMA_PROVIDER` | `mock` | `mock` (no Ollama needed) or `ollama` |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama HTTP endpoint |
+| `OLLAMA_MODEL` | `qwen2.5:3b` | Small multilingual instruction model |
+| `OLLAMA_TIMEOUT_SECONDS` | `30` | Per-turn model timeout |
+
+`mock` mode is the default so the worker, tests and the UI all work without
+Ollama. Set `OLLAMA_PROVIDER=ollama` once you have pulled a model. A good
+starting point for 16 GB laptops is the small multilingual `qwen2.5:3b`:
+
+```
+ollama pull qwen2.5:3b
+```
+
+### Optional Docker Ollama
+
+An `ollama` compose service is available behind the `llm` profile (off by
+default so nothing is downloaded):
+
+```
+docker compose -f infra/docker/docker-compose.yml --profile llm up -d ollama
+docker compose -f infra/docker/docker-compose.yml exec ollama ollama pull qwen2.5:3b
+```
+
+Then set `OLLAMA_PROVIDER=ollama` in `infra/docker/.env`. The voice-agent
+reaches Ollama at `http://ollama:11434` inside the Docker network.
+
+### Conversation behaviour
+
+- One LangGraph session per voice room; histories are isolated between calls.
+- The agent introduces itself, asks one discovery question at a time and does
+  not repeat questions.
+- It replies in English or Hindi, preserves the customer's language, and
+  understands simple Hinglish.
+- It never invents company pricing, features or policies because RAG is not
+  wired up yet; for product-specific answers it offers a human representative.
+- If the model is unreachable, the worker falls back to a safe apology and
+  still delivers the fallback text to the frontend.
+
+### Frontend
+
+The `/voice` page now shows a **Conversation** card with customer transcripts
+and AI replies in order, a **Language** badge, and statuses for `AI is
+thinking`, `AI is speaking` and `AI replied (text only)` (text-only appears
+when Piper voice models are not downloaded yet).

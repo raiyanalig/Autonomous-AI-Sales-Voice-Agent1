@@ -45,6 +45,12 @@ interface SpeechTranscript {
   latencySeconds: number;
 }
 
+interface ConversationEntry {
+  role: "customer" | "agent";
+  text: string;
+  language: string;
+}
+
 const PHASE_LABELS: Record<Phase, string> = {
   idle: "Not connected",
   "requesting-mic": "Requesting microphone…",
@@ -114,6 +120,8 @@ export default function VoicePage() {
   const [micEnabled, setMicEnabled] = useState(false);
   const [participants, setParticipants] = useState<ParticipantView[]>([]);
   const [transcripts, setTranscripts] = useState<SpeechTranscript[]>([]);
+  const [conversation, setConversation] = useState<ConversationEntry[]>([]);
+  const [currentLanguage, setCurrentLanguage] = useState("auto");
   const [ttsText, setTtsText] = useState("");
   const [ttsLanguage, setTtsLanguage] = useState<"en" | "hi">("en");
   const [speechStatus, setSpeechStatus] = useState("Waiting");
@@ -249,6 +257,27 @@ export default function VoicePage() {
                 },
               ]);
               setSpeechStatus("Transcript ready");
+              setConversation((current) => [
+                ...current.slice(-49),
+                {
+                  role: "customer",
+                  text: message.text ?? "",
+                  language: message.language ?? "unknown",
+                },
+              ]);
+              if (message.language) setCurrentLanguage(message.language);
+            }
+            if (topic === "salespilot.assistant" && message.text) {
+              setConversation((current) => [
+                ...current.slice(-49),
+                {
+                  role: "agent",
+                  text: message.text ?? "",
+                  language: message.language ?? "unknown",
+                },
+              ]);
+              setSpeechStatus("AI replied");
+              if (message.language) setCurrentLanguage(message.language);
             }
             if (topic === "salespilot.status") {
               if (message.status === "error" && message.message) {
@@ -267,6 +296,12 @@ export default function VoicePage() {
                 setSpeechStatus("Speech playback finished");
               } else if (message.status === "tts_stopped") {
                 setSpeechStatus("Generated speech stopped");
+              } else if (message.status === "thinking") {
+                setSpeechStatus("AI is thinking");
+              } else if (message.status === "speaking") {
+                setSpeechStatus("AI is speaking");
+              } else if (message.status === "assistant_text_only") {
+                setSpeechStatus("AI replied (text only)");
               }
             }
           } catch {
@@ -593,6 +628,57 @@ export default function VoicePage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <div>
+            <CardTitle>Conversation</CardTitle>
+            <CardDescription>
+              Customer transcript and AI responses, delivered over the LiveKit
+              data channel by the local LangGraph + Ollama worker.
+            </CardDescription>
+          </div>
+          <Badge tone="info">
+            Language:{" "}
+            {currentLanguage === "hi"
+              ? "Hindi"
+              : currentLanguage === "en"
+                ? "English"
+                : "Auto / not set"}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          {conversation.length === 0 ? (
+            <p className="text-sm text-ink-muted">
+              Speak after connecting. Customer speech and AI replies will appear
+              here in conversation order.
+            </p>
+          ) : (
+            <ol className="space-y-3">
+              {conversation.map((entry, index) => (
+                <li
+                  key={`${entry.role}-${index}-${entry.text}`}
+                  className="rounded-control border border-line p-3"
+                >
+                  <div className="mb-1 flex items-center gap-2 text-xs">
+                    <Badge tone={entry.role === "agent" ? "brand" : "info"}>
+                      {entry.role === "agent" ? "AI" : "Customer"}
+                    </Badge>
+                    <span className="text-ink-subtle">
+                      {entry.language === "hi"
+                        ? "Hindi"
+                        : entry.language === "en"
+                          ? "English"
+                          : entry.language}
+                    </span>
+                  </div>
+                  <p className="text-sm text-ink">{entry.text}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

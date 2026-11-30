@@ -30,7 +30,7 @@ export const navigation: readonly NavigationItem[] = [
     label: "Knowledge Base",
     href: "/knowledge",
     icon: "knowledge",
-    implemented: false,
+    implemented: true,
   },
   { label: "Analytics", href: "/analytics", icon: "analytics", implemented: false },
   { label: "Settings", href: "/settings", icon: "settings", implemented: false },
@@ -43,4 +43,5 @@ export const pageTitles: Record<string, string> = {
   "/companies": "Companies",
   "/contacts": "Contacts",
   "/voice": "Voice test",
+  "/knowledge": "Knowledge Base",
 };

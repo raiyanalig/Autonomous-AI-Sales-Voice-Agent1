@@ -119,6 +119,30 @@ class Settings(BaseSettings):
     )
     livekit_token_ttl_seconds: int = Field(default=600, ge=60, le=3600)
 
+    # ------------------------------------------------------------------
+    # Phase 9: knowledge base, embeddings and RAG
+    # ------------------------------------------------------------------
+    # Original documents are stored on a local directory in development until
+    # an object store (e.g. MinIO) is configured.
+    knowledge_storage_dir: str = Field(default="storage/knowledge", min_length=1)
+    knowledge_max_upload_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    # Document text -> semantic chunks.
+    knowledge_chunk_size: int = Field(default=500, ge=50, le=2000)
+    knowledge_chunk_overlap: int = Field(default=50, ge=0, le=200)
+
+    # Embedding provider. `mock` is the default so the API, tests and default
+    # stack run without downloading a model; `sentence_transformers` uses a
+    # local multilingual model and requires the optional `rag` extra.
+    embeddings_provider: Literal["mock", "sentence_transformers"] = "mock"
+    embedding_model: str = "paraphrase-multilingual-MiniLM-L12-v2"
+    # Dimensionality of the vector column. Must match the model output.
+    # MiniLM-L12-v2 uses 384 dimensions.
+    embedding_dimensions: int = Field(default=384, ge=1, le=4096)
+
+    # Retrieval defaults (overridable per request).
+    retrieval_top_k: int = Field(default=5, ge=1, le=50)
+    retrieval_min_score: float = Field(default=0.0, ge=-1.0, le=1.0)
+
     @property
     def livekit_configured(self) -> bool:
         return bool(

@@ -161,12 +161,33 @@ services:
       PIPER_HI_MODEL: /models/hi_IN-priyanka-medium.onnx
       PIPER_SPEED: ${PIPER_SPEED:-1.0}
       WHISPER_CACHE_DIR: /models/whisper
+      # Phase 8: local LLM conversation. Mock is the safe default so the
+      # worker runs without Ollama; switch to "ollama" after pulling a model.
+      OLLAMA_PROVIDER: ${OLLAMA_PROVIDER:-mock}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-30}
+      # Phase 9: optional RAG + durable memory via the API. Leave empty to keep
+      # the agent's offline in-memory fallback.
+      RAG_API_BASE_URL: ${RAG_API_BASE_URL:-}
+      RAG_API_TOKEN: ${RAG_API_TOKEN:-}
     volumes:
       - ../../apps/voice-agent/app:/app/app:ro
       - voice_models:/models
     depends_on:
       livekit:
         condition: service_started
+    restart: unless-stopped
+
+  # Optional Phase 8 local model runtime. Start with `--profile llm` (or add
+  # `OLLAMA_PROVIDER=ollama`). It stays off by default to avoid pulling models.
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["llm"]
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "${OLLAMA_HOST_PORT:-11434}:11434"
     restart: unless-stopped
 
   web:
@@ -200,5 +221,6 @@ volumes:
   postgres_data:
   redis_data:
   voice_models:
+  ollama_data:
   web_node_modules:
   web_next:

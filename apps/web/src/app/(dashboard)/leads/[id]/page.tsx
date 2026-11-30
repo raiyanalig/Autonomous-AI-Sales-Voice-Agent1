@@ -15,6 +15,7 @@ import {
   stageLabel,
 } from "@/components/crm/crm-ui";
 import { CrmLoading } from "@/components/crm/resource-states";
+import { SalesIntelligenceCard } from "@/components/crm/sales-intelligence-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -223,6 +224,7 @@ export default function LeadDetailPage() {
   const { getAccessToken, hasPermission } = useAuth();
   const canAssign = hasPermission("sales:assign");
   const canDelete = hasPermission("sales:delete");
+  const canUpdate = hasPermission("sales:update");
 
   const leadLoader = useCallback(
     async (token: string) => (await getLead(token, leadId)).data,
@@ -447,6 +449,8 @@ export default function LeadDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      <SalesIntelligenceCard leadId={lead.id} canUpdate={canUpdate} />
 
       <Card>
         <CardHeader>

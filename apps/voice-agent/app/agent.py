@@ -15,14 +15,16 @@ import json
 import logging
 import os
 import signal
-import time
 import wave
 from io import BytesIO
 
 import numpy as np
-
 from livekit import rtc
 from livekit.agents import JobContext, WorkerOptions, cli
+
+from app.conversation import ConversationGraph
+from app.knowledge import build_knowledge_context, persist_call_transcript
+from app.llm import build_llm_provider
 from app.speech import (
     FasterWhisperProvider,
     PiperTTSProvider,
@@ -60,21 +62,105 @@ async def entrypoint(ctx: JobContext) -> None:
         compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         cache_dir=os.getenv("WHISPER_CACHE_DIR", "/models/whisper"),
     )
+    en_model = os.getenv("PIPER_EN_MODEL", "/models/en_US-lessac-medium.onnx")
+    hi_model = os.getenv("PIPER_HI_MODEL", "/models/hi_IN-priyanka-medium.onnx")
     tts = PiperTTSProvider(
-        english_model=os.getenv(
-            "PIPER_EN_MODEL",
-            "/models/en_US-lessac-medium.onnx",
-        ),
-        hindi_model=os.getenv(
-            "PIPER_HI_MODEL",
-            "/models/hi_IN-priyanka-medium.onnx",
-        ),
+        english_model=en_model,
+        hindi_model=hi_model,
         speech_speed=float(os.getenv("PIPER_SPEED", "1.0")),
+    )
+    # Phase 8: one conversation graph per voice session (room), so histories
+    # never leak across simultaneous calls and everything is cleared on exit.
+    llm = build_llm_provider()
+    thread_id = ctx.room.name
+    # Phase 10: accumulate the customer's spoken turns so the whole transcript
+    # can be persisted durably against the lead when the call ends.
+    conversation_parts: list[tuple[str, str]] = []
+    # Phase 9: RAG retrieval + durable memory, isolated per room, backed by
+    # the API when configured (offline falls back to in-memory).
+    retriever, memory_store = build_knowledge_context(customer_key=thread_id)
+    conversation = ConversationGraph(
+        llm,
+        language="en",
+        retriever=retriever,
+        memory=memory_store,
     )
     track_tasks: set[asyncio.Task[None]] = set()
     tts_source: rtc.AudioSource | None = None
     tts_track: rtc.LocalAudioTrack | None = None
     tts_playing = False
+    current_turn_task: asyncio.Task | None = None
+
+    def tts_available() -> bool:
+        """Piper voice files are only present once downloaded (Phase 7)."""
+        return os.path.isfile(en_model) and os.path.isfile(hi_model)
+
+    async def publish_assistant(text: str, language: str, sources: list | None = None) -> None:
+        payload = {
+            "type": "assistant.response",
+            "text": text.strip(),
+            "language": language,
+            "session": thread_id,
+            "sources": sources or [],
+        }
+        await ctx.room.local_participant.publish_data(
+            json.dumps(payload),
+            reliable=True,
+            topic="salespilot.assistant",
+        )
+
+    async def cancel_current_turn() -> None:
+        """Cancel an in-flight reply and stop any playing agent audio."""
+        nonlocal current_turn_task
+        task = current_turn_task
+        current_turn_task = None
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.exception("voice.turn.cancel_failed")
+        await stop_tts()
+
+    async def process_turn(text: str, detected_language: str) -> None:
+        """Run the LangGraph turn, publish the reply and speak it if able."""
+        await publish_status("thinking", language=detected_language)
+        try:
+            result = await conversation.run_turn(
+                text,
+                detected_language,
+                thread_id=thread_id,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "voice.llm.turn_failed",
+                extra={"error": str(exc), "room": thread_id},
+            )
+            result = {}
+        response = (result.get("response") or "").strip()
+        language = result.get("language") or detected_language or "en"
+        sources = result.get("sources") or []
+        if not response:
+            await publish_status("error", message="No reply could be generated.")
+            return
+        await publish_assistant(response, language, sources)
+        await publish_status("speaking", language=language)
+        if not tts_available():
+            # Voice models are not downloaded yet: deliver the reply as text
+            # on the assistant channel so the UI still shows the conversation.
+            await publish_status("assistant_text_only", language=language)
+            return
+        await publish_tts(response, language)
+
+    async def start_turn(text: str, detected_language: str) -> None:
+        """Replace any previous reply with a new LangGraph turn."""
+        nonlocal current_turn_task
+        await cancel_current_turn()
+        current_turn_task = asyncio.create_task(process_turn(text, detected_language))
 
     async def publish_status(status: str, **fields: object) -> None:
         payload = {"type": "speech.status", "status": status, **fields}
@@ -193,6 +279,9 @@ async def entrypoint(ctx: JobContext) -> None:
                     silence_seconds = 0.0
                     if not speaking:
                         speaking = True
+                        # Barge-in: interrupt agent audio and any in-flight reply
+                        # as soon as the customer starts speaking again.
+                        await cancel_current_turn()
                         await publish_status("listening", participant=participant.identity)
                     speech_frames.append(pcm.copy())
                 elif speaking:
@@ -229,6 +318,8 @@ async def entrypoint(ctx: JobContext) -> None:
                                     result.confidence,
                                     result.latency_seconds,
                                 )
+                                conversation_parts.append((result.text, result.language))
+                                await start_turn(result.text, result.language)
                             else:
                                 await publish_status(
                                     "empty_audio",
@@ -387,7 +478,17 @@ async def entrypoint(ctx: JobContext) -> None:
         task.cancel()
     if track_tasks:
         await asyncio.gather(*track_tasks, return_exceptions=True)
+    if current_turn_task is not None:
+        current_turn_task.cancel()
+        await asyncio.gather(current_turn_task, return_exceptions=True)
+        current_turn_task = None
     await stop_tts()
+    # Phase 10: persist the full room transcript durably against the lead
+    # (best-effort; a failed write only logs a warning).
+    if conversation_parts:
+        joined = "\n".join(text for text, _ in conversation_parts)
+        language = conversation_parts[-1][1] or "en"
+        await persist_call_transcript(joined, language)
     logger.info(
         "voice.job.finished",
         extra={"room": ctx.room.name, "audio_tracks_seen": len(audio_tracks)},
